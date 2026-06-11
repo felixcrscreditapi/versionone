@@ -66,6 +66,23 @@ BY_SLUG = {p["slug"]: p for p in REGISTRY}
 MODELS = [p for p in REGISTRY if p["cat"] == "model"]
 HOME_ID = "de4a501d-5269-4599-af49-0f84021f1408"
 
+def resolve_href(href):
+    """External/mailto links pass through. Notion-internal links (/<32-hex-id>?...)
+    are resolved to the local page slug, or dropped if they point off-site."""
+    if not href:
+        return None
+    if re.match(r"^(https?:|mailto:|tel:|#)", href):
+        return href
+    m = re.match(r"^/([0-9a-fA-F-]+)", href)
+    if not m:
+        return href if href.endswith(".html") else None
+    hx = m.group(1).replace("-", "").lower()
+    if len(hx) != 32:
+        return None
+    uuid = f"{hx[0:8]}-{hx[8:12]}-{hx[12:16]}-{hx[16:20]}-{hx[20:32]}"
+    tgt = BY_ID.get(uuid)
+    return (tgt["slug"] + ".html") if tgt else None
+
 # ------------------------------------------------------------- rich text ------
 def esc(s):
     return html.escape(s, quote=True)
@@ -109,9 +126,12 @@ def rich(arr):
         if strike: inner = f"<del>{inner}</del>"
         if under: inner = f'<span class="u">{inner}</span>'
         if href:
-            ext = href.startswith("http")
-            rel = ' target="_blank" rel="noopener noreferrer"' if ext else ""
-            inner = f'<a href="{esc(href)}"{rel}>{inner}</a>'
+            resolved = resolve_href(href)
+            if resolved is not None:
+                ext = resolved.startswith("http")
+                rel = ' target="_blank" rel="noopener noreferrer"' if ext else ""
+                inner = f'<a href="{esc(resolved)}"{rel}>{inner}</a>'
+            # else: unresolved Notion-internal link -> render plain text (no broken <a>)
         if color and color != "default":
             if color.endswith("_background"):
                 inner = f'<mark class="hl hl-{color[:-11]}">{inner}</mark>'
